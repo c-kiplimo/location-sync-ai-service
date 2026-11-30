@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 from datetime import datetime
+from typing import Any, Dict, List
 import logging
 
 from app.models.schemas import (
@@ -209,7 +210,7 @@ async def predict_resolution(request: ResolutionPredictionRequest):
 # Model Management Endpoints (for future ML training)
 
 @app.post("/api/v1/models/train/anomaly")
-async def train_anomaly_model(training_data: list):
+async def train_anomaly_model(training_data: List[Dict[str, Any]]):
     """
     Train anomaly detection model on historical data
 
@@ -223,7 +224,7 @@ async def train_anomaly_model(training_data: list):
 
 
 @app.post("/api/v1/models/train/resolution")
-async def train_resolution_model(training_data: list):
+async def train_resolution_model(training_data: List[Dict[str, Any]]):
     """
     Train resolution prediction model on historical decisions
 
