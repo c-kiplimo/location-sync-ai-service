@@ -69,7 +69,8 @@ async def health_check():
         version="1.0.0",
         models={
             "quality_scorer": "rule-based",
-            "anomaly_detector": "isolation-forest" if anomaly_detector.is_trained else "rule-based",
+            # Rules plus history comparison; Isolation Forest per request when >= 10 snapshots are sent
+            "anomaly_detector": "hybrid",
             "resolution_predictor": "rule-based"
         },
         timestamp=datetime.utcnow()

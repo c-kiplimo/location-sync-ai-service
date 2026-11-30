@@ -3,8 +3,9 @@ Anomaly Detection Service
 
 Uses Isolation Forest to detect suspicious location data patterns
 """
+import math
 import numpy as np
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from sklearn.ensemble import IsolationForest
 from app.models.schemas import (
     LocationSnapshot,
@@ -15,6 +16,10 @@ from app.models.schemas import (
 class AnomalyDetector:
     """Detects anomalies in location snapshots using Isolation Forest"""
 
+    MIN_TRAINING_SNAPSHOTS = 10
+    MAJOR_MOVE_KM = 50.0
+    MINOR_MOVE_KM = 1.0
+
     def __init__(self, contamination: float = 0.1):
         """
         Initialize anomaly detector
@@ -23,12 +28,6 @@ class AnomalyDetector:
             contamination: Expected proportion of outliers (default 10%)
         """
         self.contamination = contamination
-        self.model = IsolationForest(
-            contamination=contamination,
-            random_state=42,
-            n_estimators=100
-        )
-        self.is_trained = False
 
     def detect_anomaly(
         self,
@@ -48,21 +47,21 @@ class AnomalyDetector:
         # Extract features from snapshot
         features = self._extract_features(snapshot)
 
-        # If we have historical data, train model
-        if historical and len(historical) >= 10:
-            self._train_on_historical(historical)
-
-        # Calculate anomaly score
-        if self.is_trained:
-            # Use trained model
-            anomaly_score = self._calculate_anomaly_score(features)
-            is_anomalous = anomaly_score > 0.5
+        # With enough history, score against a model trained for this request only. Training the
+        # shared instance would leak one location's model into every later request.
+        if historical and len(historical) >= self.MIN_TRAINING_SNAPSHOTS:
+            model = self._train_on_historical(historical)
+            anomaly_score = self._calculate_anomaly_score(model, features)
         else:
-            # Use rule-based detection
-            anomaly_score, is_anomalous = self._rule_based_detection(snapshot)
+            anomaly_score, _ = self._rule_based_detection(snapshot)
+
+        # Compare against the most recent historical snapshot, whatever the history size
+        history_score, history_reasons = self._compare_with_history(snapshot, historical)
+        anomaly_score = max(anomaly_score, history_score)
+        is_anomalous = anomaly_score > 0.5
 
         # Identify reasons for anomaly
-        reasons = self._identify_anomaly_reasons(snapshot, anomaly_score)
+        reasons = self._identify_anomaly_reasons(snapshot, anomaly_score) + history_reasons
 
         # Calculate confidence
         confidence = min(abs(anomaly_score - 0.5) * 2, 1.0)
@@ -108,33 +107,63 @@ class AnomalyDetector:
 
         return np.array(features).reshape(1, -1)
 
-    def _train_on_historical(self, historical: List[LocationSnapshot]):
-        """Train model on historical data"""
-        if len(historical) < 10:
-            return
+    def _train_on_historical(self, historical: List[LocationSnapshot]) -> IsolationForest:
+        """Train a fresh Isolation Forest on this request's historical snapshots"""
+        X = np.array([self._extract_features(h).flatten() for h in historical])
+        model = IsolationForest(
+            contamination=self.contamination,
+            random_state=42,
+            n_estimators=100
+        )
+        model.fit(X)
+        return model
 
-        # Extract features from all historical snapshots
-        feature_matrix = []
-        for snapshot in historical:
-            features = self._extract_features(snapshot)
-            feature_matrix.append(features.flatten())
-
-        X = np.array(feature_matrix)
-
-        # Train Isolation Forest
-        self.model.fit(X)
-        self.is_trained = True
-
-    def _calculate_anomaly_score(self, features: np.ndarray) -> float:
-        """Calculate anomaly score using trained model"""
-        # Get anomaly score (-1 for outliers, 1 for inliers)
-        score = self.model.score_samples(features)[0]
-
-        # Convert to 0-1 scale (higher = more anomalous)
-        # score_samples returns values roughly between -0.5 and 0.5
-        # Normalize to 0-1 range
+    def _calculate_anomaly_score(self, model: IsolationForest, features: np.ndarray) -> float:
+        """Calculate anomaly score using a trained model"""
+        # score_samples returns roughly -0.5 (outlier) .. 0.5 (inlier); map to 0-1, higher = more anomalous
+        score = model.score_samples(features)[0]
         normalized_score = 1 - ((score + 0.5) / 1.0)
         return max(0, min(1, normalized_score))
+
+    def _compare_with_history(
+        self,
+        snapshot: LocationSnapshot,
+        historical: Optional[List[LocationSnapshot]]
+    ) -> Tuple[float, List[str]]:
+        """
+        Compare the snapshot with the most recent historical snapshot.
+
+        Returns:
+            (anomaly_score, reasons); (0.0, []) when there is nothing to compare
+        """
+        if not historical:
+            return 0.0, []
+
+        previous = max(historical, key=lambda h: h.capturedAt)
+        indicators: List[float] = []
+        reasons: List[str] = []
+
+        if snapshot.coordinates and previous.coordinates:
+            moved_km = haversine_km(
+                previous.coordinates.latitude, previous.coordinates.longitude,
+                snapshot.coordinates.latitude, snapshot.coordinates.longitude
+            )
+            if moved_km > self.MAJOR_MOVE_KM:
+                indicators.append(0.9)
+                reasons.append(f"LOCATION_JUMP: Moved {moved_km:.0f} km since last snapshot")
+            elif moved_km > self.MINOR_MOVE_KM:
+                indicators.append(0.6)
+                reasons.append(f"LOCATION_SHIFT: Moved {moved_km:.1f} km since last snapshot")
+
+        if snapshot.name and previous.name and                 snapshot.name.strip().lower() != previous.name.strip().lower():
+            indicators.append(0.5)
+            reasons.append(f"NAME_CHANGED: '{previous.name}' -> '{snapshot.name}'")
+
+        if snapshot.phone and previous.phone and snapshot.phone != previous.phone:
+            indicators.append(0.4)
+            reasons.append("PHONE_CHANGED: Phone number differs from last snapshot")
+
+        return (max(indicators) if indicators else 0.0), reasons
 
     def _rule_based_detection(
         self,
@@ -263,3 +292,13 @@ class AnomalyDetector:
             filled_fields += 1
 
         return filled_fields / total_fields
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two points in kilometres"""
+    r = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlmb = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlmb / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
