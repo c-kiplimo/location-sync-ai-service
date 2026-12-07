@@ -17,7 +17,7 @@ from app.models.schemas import (
     AnomalyDetectionResponse,
     ResolutionPredictionRequest,
     ResolutionPredictionResponse,
-    HealthResponse
+    HealthResponse,
 )
 from app.services.quality_scorer import QualityScorer
 from app.services.anomaly_detector import AnomalyDetector
@@ -25,8 +25,7 @@ from app.services.resolution_predictor import ResolutionPredictor
 
 # Configure logging
 logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
 
@@ -36,7 +35,7 @@ app = FastAPI(
     description="AI/ML microservice for location data quality validation and conflict resolution",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
 # Add CORS middleware
@@ -61,6 +60,7 @@ logger.info("Location Sync AI Service initialized successfully")
 
 # Health and Status Endpoints
 
+
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
     """Health check endpoint"""
@@ -71,9 +71,9 @@ async def health_check():
             "quality_scorer": "rule-based",
             # Rules plus history comparison; Isolation Forest per request when >= 10 snapshots are sent
             "anomaly_detector": "hybrid",
-            "resolution_predictor": "rule-based"
+            "resolution_predictor": "rule-based",
         },
-        timestamp=datetime.utcnow()
+        timestamp=datetime.utcnow(),
     )
 
 
@@ -89,12 +89,13 @@ async def root():
             "docs": "/docs",
             "quality_score": "/api/v1/quality/score",
             "anomaly_detection": "/api/v1/anomaly/detect",
-            "resolution_prediction": "/api/v1/resolution/predict"
-        }
+            "resolution_prediction": "/api/v1/resolution/predict",
+        },
     }
 
 
 # Quality Scoring Endpoints
+
 
 @app.post("/api/v1/quality/score", response_model=QualityScoreResponse)
 async def calculate_quality_score(request: QualityScoreRequest):
@@ -111,11 +112,12 @@ async def calculate_quality_score(request: QualityScoreRequest):
     Returns issues list and severity level (CRITICAL, HIGH, MEDIUM, LOW)
     """
     try:
-        logger.info(f"Calculating quality score for location {request.snapshot.locationId}")
+        logger.info(
+            f"Calculating quality score for location {request.snapshot.locationId}"
+        )
 
         result = quality_scorer.calculate_quality_score(
-            snapshot=request.snapshot,
-            historical=request.historical
+            snapshot=request.snapshot, historical=request.historical
         )
 
         logger.info(
@@ -131,6 +133,7 @@ async def calculate_quality_score(request: QualityScoreRequest):
 
 
 # Anomaly Detection Endpoints
+
 
 @app.post("/api/v1/anomaly/detect", response_model=AnomalyDetectionResponse)
 async def detect_anomaly(request: AnomalyDetectionRequest):
@@ -149,8 +152,7 @@ async def detect_anomaly(request: AnomalyDetectionRequest):
         logger.info(f"Detecting anomalies for location {request.snapshot.locationId}")
 
         result = anomaly_detector.detect_anomaly(
-            snapshot=request.snapshot,
-            historical=request.historical
+            snapshot=request.snapshot, historical=request.historical
         )
 
         logger.info(
@@ -162,10 +164,13 @@ async def detect_anomaly(request: AnomalyDetectionRequest):
 
     except Exception as e:
         logger.error(f"Error detecting anomaly: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Anomaly detection failed: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Anomaly detection failed: {str(e)}"
+        )
 
 
 # Resolution Prediction Endpoints
+
 
 @app.post("/api/v1/resolution/predict", response_model=ResolutionPredictionResponse)
 async def predict_resolution(request: ResolutionPredictionRequest):
@@ -192,8 +197,7 @@ async def predict_resolution(request: ResolutionPredictionRequest):
         )
 
         result = resolution_predictor.predict_resolution(
-            conflict=request.conflict,
-            historical_decisions=request.historicalDecisions
+            conflict=request.conflict, historical_decisions=request.historicalDecisions
         )
 
         logger.info(
@@ -205,10 +209,13 @@ async def predict_resolution(request: ResolutionPredictionRequest):
 
     except Exception as e:
         logger.error(f"Error predicting resolution: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Resolution prediction failed: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Resolution prediction failed: {str(e)}"
+        )
 
 
 # Model Management Endpoints (for future ML training)
+
 
 @app.post("/api/v1/models/train/anomaly")
 async def train_anomaly_model(training_data: List[Dict[str, Any]]):
@@ -220,7 +227,7 @@ async def train_anomaly_model(training_data: List[Dict[str, Any]]):
     return {
         "status": "not_implemented",
         "message": "ML training pipeline not yet implemented",
-        "current_mode": "rule-based"
+        "current_mode": "rule-based",
     }
 
 
@@ -234,11 +241,12 @@ async def train_resolution_model(training_data: List[Dict[str, Any]]):
     return {
         "status": "not_implemented",
         "message": "ML training pipeline not yet implemented",
-        "current_mode": "rule-based"
+        "current_mode": "rule-based",
     }
 
 
 # Startup and Shutdown Events
+
 
 @app.on_event("startup")
 async def startup_event():
@@ -261,10 +269,7 @@ async def shutdown_event():
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(
-        "app.main:app",
-        host="0.0.0.0",
-        port=8081,
-        reload=True,
-        log_level="info"
+        "app.main:app", host="0.0.0.0", port=8081, reload=True, log_level="info"
     )

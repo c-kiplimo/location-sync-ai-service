@@ -10,7 +10,7 @@ from app.models.schemas import (
     ResolutionPredictionResponse,
     ResolutionOutcome,
     FieldType,
-    DataSource
+    DataSource,
 )
 
 
@@ -26,7 +26,7 @@ class ResolutionPredictor:
     def predict_resolution(
         self,
         conflict: ConflictData,
-        historical_decisions: Optional[List[Dict[str, Any]]] = None
+        historical_decisions: Optional[List[Dict[str, Any]]] = None,
     ) -> ResolutionPredictionResponse:
         """
         Predict resolution outcome for a conflict
@@ -42,9 +42,7 @@ class ResolutionPredictor:
         features = self._extract_features(conflict)
 
         # Make prediction (currently rule-based, future: ML model)
-        outcome, confidence, reasoning = self._predict_with_rules(
-            conflict, features
-        )
+        outcome, confidence, reasoning = self._predict_with_rules(conflict, features)
 
         # If we have historical data, adjust confidence
         if historical_decisions:
@@ -56,7 +54,7 @@ class ResolutionPredictor:
             predictedOutcome=outcome,
             confidence=confidence,
             reasoning=reasoning,
-            mlScore=None  # Would be populated by ML model
+            mlScore=None,  # Would be populated by ML model
         )
 
     def _extract_features(self, conflict: ConflictData) -> Dict[str, Any]:
@@ -69,13 +67,11 @@ class ResolutionPredictor:
             "base_confidence": conflict.confidence,
             "has_quality_issues": (conflict.qualityScore or 100) < 60,
             "is_critical_quality": (conflict.qualityScore or 100) < 40,
-            "is_anomalous": (conflict.anomalyScore or 0) > 0.7
+            "is_anomalous": (conflict.anomalyScore or 0) > 0.7,
         }
 
     def _predict_with_rules(
-        self,
-        conflict: ConflictData,
-        features: Dict[str, Any]
+        self, conflict: ConflictData, features: Dict[str, Any]
     ) -> tuple[ResolutionOutcome, float, List[str]]:
         """
         Rule-based prediction (foundation for ML model)
@@ -96,9 +92,7 @@ class ResolutionPredictor:
 
         # Rule 2: High anomaly score -> FLAG_FOR_REVIEW
         if features["is_anomalous"]:
-            reasoning.append(
-                f"Anomaly score is high ({features['anomaly_score']:.2f})"
-            )
+            reasoning.append(f"Anomaly score is high ({features['anomaly_score']:.2f})")
             reasoning.append("Flagging suspicious data for human review")
             return ResolutionOutcome.FLAG_FOR_REVIEW, 0.85, reasoning
 
@@ -112,10 +106,7 @@ class ResolutionPredictor:
         return outcome, confidence, reasoning
 
     def _apply_field_rules(
-        self,
-        field_type: FieldType,
-        source: DataSource,
-        quality_score: int
+        self, field_type: FieldType, source: DataSource, quality_score: int
     ) -> tuple[ResolutionOutcome, float, List[str]]:
         """Apply field-specific resolution rules"""
         reasoning = []
@@ -129,7 +120,9 @@ class ResolutionPredictor:
         # OPENING_HOURS: Franchisees control hours
         elif field_type == FieldType.OPENING_HOURS:
             if source == DataSource.GOOGLE_MY_BUSINESS:
-                reasoning.append("Google My Business is authoritative for opening hours")
+                reasoning.append(
+                    "Google My Business is authoritative for opening hours"
+                )
                 reasoning.append("Local franchisees know their market best")
                 if quality_score >= 70:
                     reasoning.append(f"Quality score is good ({quality_score}/100)")
@@ -154,11 +147,15 @@ class ResolutionPredictor:
                 reasoning.append("Planned closures should be published immediately")
                 return ResolutionOutcome.AUTO_ACCEPT, 0.95, reasoning
             elif source == DataSource.POS_SYSTEM:
-                reasoning.append("POS system detected potential closure from transaction data")
+                reasoning.append(
+                    "POS system detected potential closure from transaction data"
+                )
                 reasoning.append("Requires human confirmation before publishing")
                 return ResolutionOutcome.FLAG_FOR_REVIEW, 0.75, reasoning
             else:
-                reasoning.append(f"Source {source.value} has uncertain closure authority")
+                reasoning.append(
+                    f"Source {source.value} has uncertain closure authority"
+                )
                 return ResolutionOutcome.FLAG_FOR_REVIEW, 0.7, reasoning
 
         # COORDINATES: Suspicious if moved
@@ -199,7 +196,7 @@ class ResolutionPredictor:
         predicted_outcome: ResolutionOutcome,
         conflict: ConflictData,
         historical: List[Dict[str, Any]],
-        base_confidence: float
+        base_confidence: float,
     ) -> float:
         """
         Adjust confidence based on historical decisions
@@ -211,16 +208,19 @@ class ResolutionPredictor:
 
         # Find similar historical conflicts
         similar = [
-            h for h in historical
-            if (h.get("fieldType") == conflict.fieldType.value and
-                h.get("source") == conflict.source.value)
+            h
+            for h in historical
+            if (
+                h.get("fieldType") == conflict.fieldType.value
+                and h.get("source") == conflict.source.value
+            )
         ]
 
         if not similar:
             return base_confidence
 
         # Calculate historical outcome distribution
-        outcome_counts = {}
+        outcome_counts: Dict[str, int] = {}
         for h in similar:
             outcome = h.get("outcome", "UNKNOWN")
             outcome_counts[outcome] = outcome_counts.get(outcome, 0) + 1

@@ -7,10 +7,7 @@ import math
 import numpy as np
 from typing import List, Optional, Tuple
 from sklearn.ensemble import IsolationForest
-from app.models.schemas import (
-    LocationSnapshot,
-    AnomalyDetectionResponse
-)
+from app.models.schemas import LocationSnapshot, AnomalyDetectionResponse
 
 
 class AnomalyDetector:
@@ -32,7 +29,7 @@ class AnomalyDetector:
     def detect_anomaly(
         self,
         snapshot: LocationSnapshot,
-        historical: Optional[List[LocationSnapshot]] = None
+        historical: Optional[List[LocationSnapshot]] = None,
     ) -> AnomalyDetectionResponse:
         """
         Detect if a snapshot is anomalous
@@ -56,12 +53,16 @@ class AnomalyDetector:
             anomaly_score, _ = self._rule_based_detection(snapshot)
 
         # Compare against the most recent historical snapshot, whatever the history size
-        history_score, history_reasons = self._compare_with_history(snapshot, historical)
+        history_score, history_reasons = self._compare_with_history(
+            snapshot, historical
+        )
         anomaly_score = max(anomaly_score, history_score)
         is_anomalous = anomaly_score > 0.5
 
         # Identify reasons for anomaly
-        reasons = self._identify_anomaly_reasons(snapshot, anomaly_score) + history_reasons
+        reasons = (
+            self._identify_anomaly_reasons(snapshot, anomaly_score) + history_reasons
+        )
 
         # Calculate confidence
         confidence = min(abs(anomaly_score - 0.5) * 2, 1.0)
@@ -70,7 +71,7 @@ class AnomalyDetector:
             anomalyScore=anomaly_score,
             isAnomalous=is_anomalous,
             anomalyReasons=reasons,
-            confidence=confidence
+            confidence=confidence,
         )
 
     def _extract_features(self, snapshot: LocationSnapshot) -> np.ndarray:
@@ -79,12 +80,14 @@ class AnomalyDetector:
 
         # Coordinate features
         if snapshot.coordinates:
-            features.extend([
-                snapshot.coordinates.latitude,
-                snapshot.coordinates.longitude,
-                abs(snapshot.coordinates.latitude),  # Distance from equator
-                abs(snapshot.coordinates.longitude)  # Distance from prime meridian
-            ])
+            features.extend(
+                [
+                    snapshot.coordinates.latitude,
+                    snapshot.coordinates.longitude,
+                    abs(snapshot.coordinates.latitude),  # Distance from equator
+                    abs(snapshot.coordinates.longitude),  # Distance from prime meridian
+                ]
+            )
         else:
             features.extend([0, 0, 0, 0])
 
@@ -107,18 +110,20 @@ class AnomalyDetector:
 
         return np.array(features).reshape(1, -1)
 
-    def _train_on_historical(self, historical: List[LocationSnapshot]) -> IsolationForest:
+    def _train_on_historical(
+        self, historical: List[LocationSnapshot]
+    ) -> IsolationForest:
         """Train a fresh Isolation Forest on this request's historical snapshots"""
         X = np.array([self._extract_features(h).flatten() for h in historical])
         model = IsolationForest(
-            contamination=self.contamination,
-            random_state=42,
-            n_estimators=100
+            contamination=self.contamination, random_state=42, n_estimators=100
         )
         model.fit(X)
         return model
 
-    def _calculate_anomaly_score(self, model: IsolationForest, features: np.ndarray) -> float:
+    def _calculate_anomaly_score(
+        self, model: IsolationForest, features: np.ndarray
+    ) -> float:
         """Calculate anomaly score using a trained model"""
         # score_samples returns roughly -0.5 (outlier) .. 0.5 (inlier); map to 0-1, higher = more anomalous
         score = model.score_samples(features)[0]
@@ -126,9 +131,7 @@ class AnomalyDetector:
         return max(0, min(1, normalized_score))
 
     def _compare_with_history(
-        self,
-        snapshot: LocationSnapshot,
-        historical: Optional[List[LocationSnapshot]]
+        self, snapshot: LocationSnapshot, historical: Optional[List[LocationSnapshot]]
     ) -> Tuple[float, List[str]]:
         """
         Compare the snapshot with the most recent historical snapshot.
@@ -145,17 +148,27 @@ class AnomalyDetector:
 
         if snapshot.coordinates and previous.coordinates:
             moved_km = haversine_km(
-                previous.coordinates.latitude, previous.coordinates.longitude,
-                snapshot.coordinates.latitude, snapshot.coordinates.longitude
+                previous.coordinates.latitude,
+                previous.coordinates.longitude,
+                snapshot.coordinates.latitude,
+                snapshot.coordinates.longitude,
             )
             if moved_km > self.MAJOR_MOVE_KM:
                 indicators.append(0.9)
-                reasons.append(f"LOCATION_JUMP: Moved {moved_km:.0f} km since last snapshot")
+                reasons.append(
+                    f"LOCATION_JUMP: Moved {moved_km:.0f} km since last snapshot"
+                )
             elif moved_km > self.MINOR_MOVE_KM:
                 indicators.append(0.6)
-                reasons.append(f"LOCATION_SHIFT: Moved {moved_km:.1f} km since last snapshot")
+                reasons.append(
+                    f"LOCATION_SHIFT: Moved {moved_km:.1f} km since last snapshot"
+                )
 
-        if snapshot.name and previous.name and                 snapshot.name.strip().lower() != previous.name.strip().lower():
+        if (
+            snapshot.name
+            and previous.name
+            and snapshot.name.strip().lower() != previous.name.strip().lower()
+        ):
             indicators.append(0.5)
             reasons.append(f"NAME_CHANGED: '{previous.name}' -> '{snapshot.name}'")
 
@@ -165,10 +178,7 @@ class AnomalyDetector:
 
         return (max(indicators) if indicators else 0.0), reasons
 
-    def _rule_based_detection(
-        self,
-        snapshot: LocationSnapshot
-    ) -> tuple[float, bool]:
+    def _rule_based_detection(self, snapshot: LocationSnapshot) -> tuple[float, bool]:
         """
         Rule-based anomaly detection when no historical data available
 
@@ -179,8 +189,10 @@ class AnomalyDetector:
 
         # Check for null island
         if snapshot.coordinates:
-            if (snapshot.coordinates.latitude == 0 and
-                snapshot.coordinates.longitude == 0):
+            if (
+                snapshot.coordinates.latitude == 0
+                and snapshot.coordinates.longitude == 0
+            ):
                 anomaly_indicators.append(0.9)
 
         # Check for extreme coordinates
@@ -220,20 +232,20 @@ class AnomalyDetector:
         return anomaly_score, is_anomalous
 
     def _identify_anomaly_reasons(
-        self,
-        snapshot: LocationSnapshot,
-        anomaly_score: float
+        self, snapshot: LocationSnapshot, anomaly_score: float
     ) -> List[str]:
         """Identify specific reasons for anomaly"""
-        reasons = []
+        reasons: List[str] = []
 
         if anomaly_score < 0.3:
             return reasons
 
         # Check specific anomaly patterns
         if snapshot.coordinates:
-            if (snapshot.coordinates.latitude == 0 and
-                snapshot.coordinates.longitude == 0):
+            if (
+                snapshot.coordinates.latitude == 0
+                and snapshot.coordinates.longitude == 0
+            ):
                 reasons.append("SUSPICIOUS_NULL_ISLAND: Coordinates are (0,0)")
 
             if abs(snapshot.coordinates.latitude) > 85:
@@ -300,5 +312,8 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
     dlmb = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlmb / 2) ** 2
+    a = (
+        math.sin(dphi / 2) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(dlmb / 2) ** 2
+    )
     return 2 * r * math.asin(math.sqrt(a))
